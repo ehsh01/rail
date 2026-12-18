@@ -35,17 +35,26 @@ main{flex:1;padding:0 0 calc(110px + var(--safe-b));outline:none}
 .tab svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--chalk)}
 .tab.on svg{stroke:var(--brass-hi)}
-.tab.scan{width:58px;height:58px;margin-top:-26px;border-radius:50%;justify-content:center;color:var(--ink);
-  background:radial-gradient(circle at 35% 30%,var(--brass-hi),var(--brass) 60%,#9B7A3E);box-shadow:0 8px 24px rgba(201,163,95,.35),0 0 0 6px var(--ink)}
-.tab.scan svg{stroke:var(--ink);width:26px;height:26px;stroke-width:1.9}
+.tab.scan{margin-top:-30px;color:var(--chalk)}
+.orb{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,var(--brass-hi),var(--brass) 60%,#9B7A3E);box-shadow:0 8px 24px rgba(201,163,95,.35),0 0 0 6px var(--ink)}
+.tab.scan .orb svg{stroke:var(--ink);width:26px;height:26px;stroke-width:1.9}
+.tab.scan.on .orb{box-shadow:0 8px 24px rgba(201,163,95,.5),0 0 0 6px var(--ink),0 0 0 8px var(--brass-hi)}
 
 /* the rail — signature element */
-.today{margin:4px 20px 26px;padding:18px;border-radius:22px;background:var(--smoke);border:1px solid var(--line);position:relative;overflow:hidden}
-.today h2{font:700 22px/1.15 var(--display);margin:0 0 4px}
-.today p{margin:0;color:var(--mist);font-size:14px}
-.today .row{display:flex;gap:10px;margin-top:14px}
-.weather{position:absolute;right:18px;top:16px;text-align:right;font-size:13px;color:var(--mist)}
-.weather b{display:block;font:700 26px/1 var(--display);color:var(--chalk)}
+.today{margin:2px 20px 22px}
+.today-kicker{margin:0;color:var(--brass-hi);font-size:14px;font-weight:500}
+.today h2{font:700 26px/1.1 var(--display);margin:2px 0 12px}
+.today>p{margin:0;color:var(--mist);font-size:15px}
+.today-card{display:block;width:100%;background:var(--chalk);border-radius:24px;padding:14px 14px 12px;color:var(--ink);text-align:left;position:relative}
+.today-card .collage{aspect-ratio:5/4}
+.today-name{display:block;font:700 17px/1.25 var(--display);margin-top:6px}
+.badge.loved{left:auto;right:12px;top:12px;background:var(--blush);color:var(--ink)}
+.today-actions{display:flex;align-items:center;gap:10px;margin-top:14px}
+.today-actions .btn{flex:1;height:52px}
+.round{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);flex:none}
+.round svg{width:22px;height:22px;fill:none;stroke:var(--chalk);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.round.love.on{background:var(--blush);border-color:var(--blush)}
+.round.love.on svg{stroke:var(--ink);fill:var(--ink)}
 
 .filters{display:flex;gap:8px;overflow-x:auto;padding:0 20px 6px;scrollbar-width:none}
 .filters::-webkit-scrollbar{display:none}
@@ -202,3 +211,17 @@ textarea.input{height:auto;min-height:90px;padding:12px 14px}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.btn{white-space:nowrap}
+@media (max-width:360px){.round{width:46px;height:46px}.today-actions{gap:8px}.today-actions .btn{height:46px;padding:0 12px}}
+/* accessibility pass: visible control edges (3:1) and 44pt tap targets */
+:root{--edge:#7A6E80}
+.chip,.round,.btn.ghost,.seg button,.icon-btn,.tag.add .tag-card{border-color:var(--edge)}
+.chip,.seg button{min-height:44px;padding-top:0;padding-bottom:0;display:inline-flex;align-items:center}
+.icon-btn{width:44px;height:44px}
+.rate button{width:44px;height:44px}
+.check .x{min-width:44px;min-height:44px}
+.check .box{width:30px;height:30px}
+.check .box::after{content:"";position:absolute;inset:-8px}
+.check .box{position:relative}
+.btn.small{height:44px}
+.toast{bottom:calc(124px + var(--safe-b));width:max-content;max-width:min(440px,calc(100% - 40px));text-align:center;line-height:1.35;box-shadow:0 10px 30px rgba(0,0,0,.4)}

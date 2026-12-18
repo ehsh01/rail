@@ -27,6 +27,7 @@ const ICON = {
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="M20 15l-5-5-8 9"/></svg>',
+  shuffle: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>',
 };
 
@@ -99,9 +100,16 @@ async function gemini(model, parts, { json = false, image = false } = {}) {
   if (image) body.generationConfig = { responseModalities: ["IMAGE", "TEXT"] };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": S.settings.apiKey }, body: JSON.stringify(body)
-  });
+  }).catch(() => { throw new Error(navigator.onLine ? "couldn't reach Gemini. Try again in a moment" : "you're offline. AI features need a connection"); });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.error?.message || `Gemini returned ${r.status}`); e.status = r.status; throw e; }
+  if (!r.ok) {
+    const raw = data.error?.message || `Gemini returned ${r.status}`;
+    const msg = /api key/i.test(raw) ? "your Gemini key isn't working. Check it under You → AI"
+      : r.status === 404 ? `the model "${model}" wasn't found. Change it under You → AI → Models`
+      : r.status === 429 ? "Gemini's usage limit was reached. Wait a minute, or turn on billing for your key"
+      : raw;
+    const e = new Error(msg); e.status = r.status; throw e;
+  }
   const out = data.candidates?.[0]?.content?.parts || [];
   if (image) { const p = out.find(p => p.inlineData || p.inline_data); const d = p?.inlineData || p?.inline_data;
     if (!d) throw new Error("The image model returned no picture. Try another photo."); return `data:${d.mimeType || d.mime_type};base64,${d.data}`; }
@@ -177,7 +185,14 @@ function localLooks(occasion, n = 4, mustInclude) {
     const score = look.reduce((s, i) => s + tasteScore(i), 0) * .4 + colourHarmony(look) * 2 - Math.abs(form - f) * 1.6 - recent * 2 + Math.random();
     out.push({ itemIds: look.map(i => i.id), score });
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, n).map(l => ({ id: uid(), ...l, occasion, name: lookName(l.itemIds, occasion), why: "Picked on colour balance, the occasion and what you've liked so far." }));
+  // pick the best looks one by one, penalising pieces already used so the set stays varied
+  const chosen = [], used = {};
+  while (chosen.length < n && out.length) {
+    out.forEach(l => l.adj = l.score - l.itemIds.reduce((s, id) => s + (used[id] || 0) * 2.5, 0));
+    out.sort((a, b) => b.adj - a.adj); const best = out.shift(); chosen.push(best);
+    best.itemIds.forEach(id => used[id] = (used[id] || 0) + 1);
+  }
+  return chosen.map(l => ({ id: uid(), ...l, occasion, name: lookName(l.itemIds, occasion), why: "Picked on colour balance, the occasion and what you've liked so far." }));
 }
 function lookName(ids, occ) {
   const its = ids.map(byId).filter(Boolean); const tag = its.flatMap(i => i.tags || [])[0] || "easy";
@@ -224,12 +239,19 @@ async function loadWeather() {
 }
 
 /* ---------- UI plumbing ---------- */
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3200); }
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), Math.max(3200, msg.length * 70)); }
+let sheetOpener = null;
 function openSheet(html, onMount) {
+  if ($("#sheet").hidden) sheetOpener = document.activeElement;
   $("#sheetBody").innerHTML = html; $("#sheet").hidden = false; document.body.style.overflow = "hidden";
+  $("#app").inert = true;
+  const h = $("#sheetBody h2"); if (h) { h.id = "sheetTitle"; $(".sheet-panel").setAttribute("aria-labelledby", "sheetTitle"); }
   onMount && onMount($("#sheetBody")); setTimeout(() => $("#sheetBody").querySelector("button,input")?.focus({ preventScroll: true }), 50);
 }
-function closeSheet() { $("#sheet").hidden = true; document.body.style.overflow = ""; }
+function closeSheet() {
+  $("#sheet").hidden = true; document.body.style.overflow = ""; $("#app").inert = false;
+  if (sheetOpener && document.contains(sheetOpener)) sheetOpener.focus({ preventScroll: true }); sheetOpener = null;
+}
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) closeSheet(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
 function pickPhoto(library = false) {
@@ -251,7 +273,7 @@ const swatches = cs => `<span class="swatches">${(cs || []).map(c => `<i class="
 const TITLES = { closet: "Rail", looks: "Looks", scan: "Scan", trips: "Trips", you: "You" };
 function render() {
   $("#screenTitle").textContent = TITLES[S.tab];
-  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
+  $$(".tab").forEach(b => { b.classList.toggle("on", b.dataset.tab === S.tab); b.toggleAttribute("aria-current", b.dataset.tab === S.tab); if (b.dataset.tab === S.tab) b.setAttribute("aria-current", "page"); });
   $("#topActions").innerHTML = S.tab === "closet" ? `<button class="icon-btn" id="addTop" aria-label="Add a piece">${ICON.plus}</button>` : "";
   $("#addTop")?.addEventListener("click", () => addItemFlow());
   ({ closet: renderCloset, looks: renderLooks, scan: renderScan, trips: renderTrips, you: renderYou })[S.tab]();
@@ -259,6 +281,20 @@ function render() {
 $$(".tab").forEach(b => b.addEventListener("click", () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
 
 /* Closet */
+/* Today's look: built offline (instant, free), kept for the day */
+function saveToday(l) { localStorage.setItem("rail.today", JSON.stringify({ date: today(), look: l })); }
+function todayLook() {
+  const t = JSON.parse(localStorage.getItem("rail.today") || "null");
+  if (t && t.date === today() && t.look.itemIds.every(byId)) return S.looks.find(l => l.id === t.look.id) || t.look;
+  return nextTodayLook();
+}
+function nextTodayLook() {
+  const prev = JSON.parse(localStorage.getItem("rail.today") || "null");
+  const cands = localLooks("everyday", 5).filter(l => !prev || l.itemIds.join() !== prev.look.itemIds.join());
+  const l = cands[Math.floor(Math.random() * Math.min(3, cands.length))] || null; if (l) saveToday(l); else localStorage.removeItem("rail.today");
+  return l;
+}
+
 function renderCloset() {
   const v = $("#view");
   if (!S.items.length) {
@@ -269,20 +305,33 @@ function renderCloset() {
   const w = S.weather;
   const cats = CATS.filter(([c]) => S.items.some(i => i.category === c));
   const shown = S.filter === "laundry" ? [["laundry", "In laundry"]] : S.filter === "all" ? cats : cats.filter(c => c[0] === S.filter);
+  const tl = todayLook();
   v.innerHTML = `
-    <section class="today">
-      ${w ? `<div class="weather"><b>${fmtTemp(w.tempC)}</b>${esc(w.desc)}</div>` : ""}
-      <h2>What to wear today</h2><p>${S.items.length} pieces · ${S.items.filter(i => !i.laundry).length} ready to wear</p>
-      <div class="row"><button class="btn brass small" id="todayBtn">${ICON.spark}Style me</button></div>
+    <section class="today" aria-labelledby="todayH">
+      <div class="today-head"><div><p class="today-kicker">${w ? `${fmtTemp(w.tempC)}, ${esc(w.desc)}` : new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
+        <h2 id="todayH">${tl ? "Wear this today?" : "What to wear today"}</h2></div></div>
+      ${tl ? `<button class="today-card" id="todayOpen" aria-label="Open today's look: ${esc(tl.name)}">${collage(tl.itemIds)}<span class="today-name">${esc(tl.name)}</span>${tl.rating > 0 ? `<span class="badge loved">Loved</span>` : ""}</button>
+      <div class="today-actions">
+        <button class="round" id="tNo" aria-label="Not for me, show another">${ICON.x}</button>
+        <button class="round" id="tNext" aria-label="Show another look">${ICON.shuffle}</button>
+        <button class="round love ${tl.rating > 0 ? "on" : ""}" id="tLove" aria-label="Love this look">${ICON.heart}</button>
+        <button class="btn brass" id="tWear">${ICON.check}Wear it</button>
+      </div>` : `<p>Add a top, bottoms and shoes and Rail builds today's look here.</p>`}
     </section>
-    <div class="filters" role="tablist">${[["all", "All"], ...cats, ["laundry", "In laundry"]].map(([k, n]) => `<button class="chip ${S.filter === k ? "on" : ""}" data-f="${k}">${esc(n)}</button>`).join("")}</div>
+    <div class="filters" role="group" aria-label="Show">${[["all", "All"], ...cats, ["laundry", "In laundry"]].map(([k, n]) => `<button class="chip ${S.filter === k ? "on" : ""}" aria-pressed="${S.filter === k}" data-f="${k}">${esc(n)}</button>`).join("")}</div>
     ${shown.map(([c, n]) => {
       const its = c === "laundry" ? S.items.filter(i => i.laundry) : S.items.filter(i => i.category === c);
-      return `<section class="rail"><div class="rail-head"><h3>${esc(n)}</h3><span>${its.length}</span></div>
-        <div class="rail-track">${its.sort((a, b) => b.created - a.created).map(it => `<button class="tag" data-id="${it.id}">${tagCard(it)}<div class="tag-name">${esc(it.name)}</div><div class="tag-meta">${(it.wears || []).length ? `Worn ${(it.wears || []).length}×` : "Not worn yet"}</div></button>`).join("")}
-        ${c !== "laundry" ? `<button class="tag add" data-add="${c}"><div class="tag-card">${ICON.plus}</div><div class="tag-name">Add</div></button>` : ""}</div></section>`;
+      return `<section class="rail" aria-label="${esc(n)}"><div class="rail-head"><h3>${esc(n)}</h3><span>${its.length}</span></div>
+        <div class="rail-track">${its.sort((a, b) => b.created - a.created).map(it => `<button class="tag" data-id="${it.id}" aria-label="${esc(it.name)}, ${(it.wears || []).length === 1 ? "worn once" : (it.wears || []).length ? `worn ${(it.wears || []).length} times` : "not worn yet"}${it.laundry ? ", in laundry" : ""}">${tagCard(it)}<div class="tag-name">${esc(it.name)}</div><div class="tag-meta">${(it.wears || []).length ? `Worn ${(it.wears || []).length}×` : "Not worn yet"}</div></button>`).join("")}
+        ${c !== "laundry" ? `<button class="tag add" data-add="${c}" aria-label="Add to ${esc(n)}"><div class="tag-card">${ICON.plus}</div><div class="tag-name">Add</div></button>` : ""}</div></section>`;
     }).join("") || `<div class="empty"><h2>Nothing in the laundry</h2><p>Mark a piece as in the laundry and Rail leaves it out of outfits.</p></div>`}`;
-  $("#todayBtn").onclick = () => { S.tab = "looks"; render(); generateLooks(); };
+  if (tl) {
+    $("#todayOpen").onclick = () => lookSheet(tl);
+    $("#tNext").onclick = () => { nextTodayLook(); render(); };
+    $("#tNo").onclick = () => { learn(tl.itemIds, -1); nextTodayLook(); toast("Noted. Here's another."); render(); };
+    $("#tLove").onclick = async () => { await rateLook(tl, 1); saveToday(tl); render(); };
+    $("#tWear").onclick = async () => { await lookAction(tl, "wear"); saveToday(tl); render(); };
+  }
   $$("[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   $$(".tag[data-id]").forEach(b => b.onclick = () => itemSheet(byId(b.dataset.id)));
   $$("[data-add]").forEach(b => b.onclick = () => addItemFlow({ category: b.dataset.add }));
